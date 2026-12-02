@@ -12,10 +12,14 @@ const DEFAULT_NOMINATIONS = [
   'Player King','Мем Года','Новость Года','Игра Года','Лучший Defuse Division player',
   'Лучший Dota 2 player','Next Gen','Завоз Года','Лучшая Озвучка Года',
   'Лучший Кружочек Сережки','Позор Года','Лучший Лагерь Момент',
-  'Лучший Проект Года','Трек Года','Лучший Момент Года'
+  'Лучший Проект Года','Трек Года','Лучший Момент Года','Лучший озвучкер года','Лучшее открытие года','Лучший Sigame Player года','Лучший move года'
 ];
 
 function App() {
+  const [opened, setOpened] = useState(null);
+  const [authNotice, setAuthNotice] = useState('');
+  const [adminNotice, setAdminNotice] = useState('');
+  const [uploading, setUploading] = useState(false);
   const [session, setSession] = useState(null);
   const [profile, setProfile] = useState(null);
   const [nominations, setNominations] = useState([]);
@@ -33,7 +37,7 @@ function App() {
   const [mobileMenu, setMobileMenu] = useState(false);
 
   const configured = Boolean(supabase);
-  const isAdmin = Boolean(profile?.is_admin);
+  const isAdmin = Boolean(session && profile?.id === session.user.id && profile?.is_admin);
 
   useEffect(() => {
     if (!supabase) return;
@@ -43,12 +47,13 @@ function App() {
   }, []);
 
   useEffect(() => {
-    if (!session || !supabase) { setProfile(null); setMyVotes({}); return; }
+    if (!session || !supabase) { setProfile(null); setMyVotes({}); setAdminOpen(false); return; }
     loadProfile();
     loadVotes();
   }, [session]);
 
-  useEffect(() => { if (configured) loadPublicData(); }, [configured]);
+  useEffect(() => { if (!configured) return; loadPublicData(); const timer = setInterval(loadPublicData, 10000); return () => clearInterval(timer); }, [configured]);
+  useEffect(() => { if (!opened) return; const close = e => { if(e.key === 'Escape') setOpened(null); }; window.addEventListener('keydown', close); return () => window.removeEventListener('keydown', close); }, [opened]);
 
   async function loadPublicData() {
     const { data: noms, error } = await supabase.from('nominations').select('*').order('sort_order');
@@ -78,12 +83,14 @@ function App() {
   async function authenticate(e) {
     e.preventDefault(); setBusy(true); setNotice('');
     if (!configured) { setNotice('Сначала подключи Supabase: смотри README.'); setBusy(false); return; }
-    const action = authMode === 'signup'
-      ? await supabase.auth.signUp({ email, password })
-      : await supabase.auth.signInWithPassword({ email, password });
-    setBusy(false);
-    if (action.error) setNotice(action.error.message);
-    else setNotice(authMode === 'signup' ? 'Аккаунт создан! Если включено подтверждение почты, проверь email.' : 'Ты вошёл в аккаунт.');
+    setAuthNotice('');
+    let timer;
+    try {
+      const request = authMode === 'signup' ? supabase.auth.signUp({email: email.trim(), password, options: {emailRedirectTo: window.location.origin}}) : supabase.auth.signInWithPassword({email: email.trim(), password});
+      const action = await Promise.race([request, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Сервер не ответил. Проверь интернет и настройки Supabase. Перед повторной регистрацией проверь почту.')), 20000); })]);
+      if (action.error) throw action.error;
+      setAuthNotice(action.data.session ? 'Ты вошёл в аккаунт.' : 'Проверь почту и папку Спам. Подтверди email, затем войди.');
+    } catch (err) { setAuthNotice(err.message || 'Ошибка подключения'); } finally { clearTimeout(timer); setBusy(false); }
   }
 
   async function signOut() { await supabase.auth.signOut(); setAdminOpen(false); }
@@ -91,8 +98,7 @@ function App() {
   async function castVote(nominationId, nomineeId) {
     if (!session) { setNotice('Чтобы голосовать, сначала войди или зарегистрируйся.'); document.getElementById('auth')?.scrollIntoView({behavior:'smooth'}); return; }
     setBusy(true); setNotice('');
-    const { error } = await supabase.rpc('cast_vote', { p_nomination_id: nominationId, p_nominee_id: nomineeId });
-    setBusy(false);
+    let error; try { ({error} = await supabase.rpc('cast_vote', { p_nomination_id: nominationId, p_nominee_id: nomineeId })); } catch(err) { error=err; } finally { setBusy(false); }
     if (error) setNotice(error.message.includes('duplicate') ? 'В этой номинации ты уже голосовал.' : error.message);
     else { setNotice('Голос принят! Изменить его нельзя.'); await Promise.all([loadVotes(), loadPublicData()]); }
   }
@@ -106,8 +112,23 @@ function App() {
     e.preventDefault();
     const name = (newNominee[nominationId] || '').trim();
     if (!name) return;
-    const { error } = await supabase.from('nominees').insert({ nomination_id: nominationId, name });
-    if (error) setNotice(error.message); else { setNewNominee(s => ({...s, [nominationId]: ''})); await loadPublicData(); setNotice('Номинант добавлен.'); }
+    if (!isAdmin || uploading) return;
+    const form = e.currentTarget;
+    const file = form.elements.photo.files[0];
+    let path = null;
+    setUploading(true); setAdminNotice('Загрузка...');
+    try {
+      if (file) {
+        const ext = {'image/jpeg':'jpg','image/png':'png','image/webp':'webp'}[file.type];
+        if (!ext || file.size > 5*1024*1024) throw new Error('Выбери JPG, PNG или WebP до 5 МБ.');
+        path = `${crypto.randomUUID()}.${ext}`;
+        const {error} = await supabase.storage.from('nominee-photos').upload(path,file);
+        if(error) {path=null; throw error;}
+      }
+      const {error} = await supabase.from('nominees').insert({nomination_id:nominationId,name,photo_path:path});
+      if(error) throw error;
+      setNewNominee(s=>({...s,[nominationId]:''})); form.reset(); await loadPublicData(); setAdminNotice('Номинант опубликован!');
+    } catch(err) { if(path) await supabase.storage.from('nominee-photos').remove([path]); setAdminNotice(err.message); } finally {setUploading(false);}
   }
 
   const totalVotes = useMemo(() => Object.values(results).reduce((a,b) => a + Number(b || 0), 0), [results]);
@@ -118,7 +139,7 @@ function App() {
       <a className="brand" href="#"><span className="brand-mark"><Crown size={20}/></span><span>PLAYER ZA <b>IGRACHKI</b></span></a>
       <nav className={mobileMenu ? 'nav open' : 'nav'}>
         <a href="#nominations" onClick={()=>setMobileMenu(false)}>Номинации</a>
-        <a href="#about" onClick={()=>setMobileMenu(false)}>О премии</a>
+        {isAdmin && <a href="#admin" onClick={()=>{setAdminOpen(true);setMobileMenu(false);}}>Админ-панель</a>}<a href="#about" onClick={()=>setMobileMenu(false)}>О премии</a>
         {session ? <button className="nav-login" onClick={signOut}><LogOut size={16}/> Выйти</button> : <a className="nav-login" href="#auth" onClick={()=>setMobileMenu(false)}><LogIn size={16}/> Войти</a>}
       </nav>
       <button className="mobile-toggle" onClick={()=>setMobileMenu(!mobileMenu)} aria-label="Меню">{mobileMenu ? <X/> : <Menu/>}</button>
@@ -135,7 +156,7 @@ function App() {
             <a className="btn btn-primary" href="#nominations"><Vote size={18}/> Перейти к голосованию <span>↗</span></a>
             <a className="btn btn-ghost" href="#about">О премии</a>
           </div>
-          <div className="hero-meta"><span><Zap size={15}/> 15 номинаций</span><span><LockKeyhole size={15}/> 1 голос на номинацию</span></div>
+          <div className="hero-meta"><span><Zap size={15}/> {nominations.length || 19} номинаций</span><span><LockKeyhole size={15}/> 1 голос на номинацию</span></div>
         </div>
         <div className="hero-art" aria-hidden="true">
           <div className="orbit orbit-a"/><div className="orbit orbit-b"/>
@@ -146,34 +167,32 @@ function App() {
       </section>
 
       <section className="stats-strip">
-        <div><strong>{nominations.length || 15}</strong><span>НОМИНАЦИЙ</span></div><div><strong>{totalVotes}</strong><span>ГОЛОСОВ</span></div><div><strong>{session ? 'ONLINE' : 'OPEN'}</strong><span>{session ? 'ТЫ В СИСТЕМЕ' : 'РЕГИСТРАЦИЯ ОТКРЫТА'}</span></div>
+        <div><strong>{nominations.length || 19}</strong><span>НОМИНАЦИЙ</span></div><div><strong>{totalVotes}</strong><span>ГОЛОСОВ</span></div><div><strong>{session ? 'ONLINE' : 'OPEN'}</strong><span>{session ? 'ТЫ В СИСТЕМЕ' : 'РЕГИСТРАЦИЯ ОТКРЫТА'}</span></div>
       </section>
 
       {notice && <div className="notice"><span>{notice}</span><button onClick={()=>setNotice('')}><X size={16}/></button></div>}
 
       <section className="section" id="nominations">
-        <div className="section-heading"><div><div className="eyebrow">THE CATEGORIES</div><h2>Выбирай <span>своих.</span></h2><p>В каждой номинации можно оставить один голос. Передумать после отправки уже не получится.</p></div><div className="section-counter">01 <i>/</i> 15</div></div>
+        <div className="section-heading"><div><div className="eyebrow">THE CATEGORIES</div><h2>Выбирай <span>своих.</span></h2><p>В каждой номинации можно оставить один голос. Передумать после отправки уже не получится.</p></div><div className="section-counter">01 <i>/</i> {nominations.length || 19}</div></div>
         <div className="nomination-grid">
           {(nominations.length ? nominations : DEFAULT_NOMINATIONS.map((title,i)=>({id:`demo-${i}`,title, demo:true}))).map((nom, index) => {
             const people = nominees[nom.id] || [];
             const votedFor = myVotes[nom.id];
-            return <article className="nom-card" key={nom.id}>
+            return <article className={`nom-card ${nom.title.toLowerCase() === "player king" ? "king-card" : ""}`} key={nom.id}>
               <div className="nom-card-top"><span className="nom-number">CATEGORY {String(index+1).padStart(2,'0')}</span><span className="nom-icon"><Trophy size={17}/></span></div>
               <h3>{nom.title}</h3>
               <div className="nom-rule"/>
-              {people.length ? <div className="nominee-list">{people.map(person => <div className={`nominee ${votedFor === person.id ? 'selected' : ''}`} key={person.id}>
-                <div className="nominee-name"><span className="avatar">{person.name.slice(0,1).toUpperCase()}</span><span>{person.name}</span>{votedFor === person.id && <CheckCircle2 size={16} className="check"/>}</div>
-                <button disabled={Boolean(votedFor) || busy || !session} title={!session ? 'Войди, чтобы проголосовать' : votedFor ? 'Голос уже отдан' : 'Проголосовать'} onClick={()=>castVote(nom.id, person.id)}>{votedFor === person.id ? 'ТВОЙ ВЫБОР' : 'ГОЛОС'} <span>↗</span></button>
-              </div>)}</div> : <div className="empty-nominees"><div className="empty-icon"><UserRound size={21}/></div><span>Номинанты скоро появятся</span><small>Состав участников объявим позже</small></div>}
+              <button className="btn btn-ghost full" onClick={()=>setOpened(nom)}>{nom.title.toLowerCase() === 'player king' ? 'Главная номинация · ' : ''}Открыть номинацию ↗</button>
               <div className="nom-card-footer"><span>{people.length} NOMINEES</span><span>{votedFor ? 'VOTE LOCKED' : 'AWAITING VOTES'}</span></div>
             </article>;
           })}
         </div>
       </section>
 
+      {opened && <div className="modal-backdrop" onClick={()=>setOpened(null)}><section className="vote-modal" role="dialog" aria-modal="true" aria-label={opened.title} onClick={e=>e.stopPropagation()}><button className="modal-close" aria-label="Закрыть" onClick={()=>setOpened(null)}><X/></button><div className="eyebrow">VOTE / 2026</div><h2>{opened.title}</h2>{notice && <p role="status">{notice}</p>}{!session && <button className="btn btn-ghost" onClick={()=>{setOpened(null);document.getElementById('auth').scrollIntoView();}}>Войти для голосования</button>}<div className="photo-grid">{(nominees[opened.id]||[]).map(person=><article className="photo-card" key={person.id}>{person.photo_path ? <img src={supabase.storage.from('nominee-photos').getPublicUrl(person.photo_path).data.publicUrl} alt={person.name}/> : <div className="photo-placeholder"><UserRound size={48}/></div>}<h3>{person.name}</h3><button className="btn btn-primary full" disabled={!session || busy || !!myVotes[opened.id]} onClick={()=>castVote(opened.id,person.id)}>{myVotes[opened.id]===person.id?'Твой выбор':'Голосовать'}</button></article>)}</div>{!(nominees[opened.id]||[]).length && <p>Номинанты скоро появятся.</p>}</section></div>}
       <section className="auth-section" id="auth">
         <div className="auth-info"><div className="eyebrow">JOIN THE AWARDS</div><h2>Твой голос<br/><span>имеет вес.</span></h2><p>Создай аккаунт, чтобы голосовать. В каждой категории — один выбор, который сохранится в системе.</p><div className="auth-perk"><CheckCircle2/> Голоса привязаны к аккаунту</div><div className="auth-perk"><CheckCircle2/> Повторное голосование заблокировано</div><div className="auth-perk"><CheckCircle2/> Результаты сохраняются</div></div>
-        <div className="auth-card">
+        <div className="auth-card">{authNotice && <p className="local-notice" role="status">{authNotice}</p>}
           <div className="auth-card-head"><div className="auth-icon"><UserRound/></div><div><h3>{session ? 'Ты в системе' : authMode === 'login' ? 'С возвращением' : 'Создать аккаунт'}</h3><p>{session ? (session.user.email || 'Аккаунт активен') : 'Войди или зарегистрируйся для голосования'}</p></div></div>
           {!configured ? <div className="setup-warning"><LockKeyhole size={19}/><div><b>Нужно подключить базу данных</b><span>Сайт уже собран. Для регистрации и сохранения голосов добавь ключи Supabase — инструкция в README.</span></div></div> : session ? <div className="logged-in"><CheckCircle2 size={30}/><b>Аккаунт активен</b><span>Теперь можешь голосовать в каждой номинации.</span><button className="btn btn-ghost full" onClick={signOut}>Выйти из аккаунта</button></div> : <form onSubmit={authenticate} className="auth-form">
             <label>Email<input type="email" required value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@example.com"/></label>
@@ -184,12 +203,12 @@ function App() {
         </div>
       </section>
 
-      {isAdmin && <section className="admin-section">
+      {isAdmin && <section className="admin-section" id="admin">
         <button className="admin-toggle" onClick={()=>setAdminOpen(!adminOpen)}><Shield size={18}/> Панель администратора <span>{adminOpen ? '−' : '+'}</span></button>
         {adminOpen && <div className="admin-panel">
-          <h3>Управление премией</h3>
+          <h3>Управление премией</h3>{adminNotice && <p role="status">{adminNotice}</p>}
           <form className="admin-add" onSubmit={addNomination}><input value={newNomination} onChange={e=>setNewNomination(e.target.value)} placeholder="Название новой номинации" required/><button className="btn btn-primary"><Plus size={16}/> Добавить</button></form>
-          {nominations.map(n => <div className="admin-row" key={n.id}><b>{n.title}</b><form onSubmit={e=>addNominee(e,n.id)}><input value={newNominee[n.id] || ''} onChange={e=>setNewNominee(s=>({...s,[n.id]:e.target.value}))} placeholder="Имя номинанта"/><button aria-label="Добавить номинанта"><Plus size={16}/></button></form></div>)}
+          {nominations.map(n => <div className="admin-row" key={n.id}><b>{n.title}</b><form onSubmit={e=>addNominee(e,n.id)}><input value={newNominee[n.id] || ''} onChange={e=>setNewNominee(s=>({...s,[n.id]:e.target.value}))} placeholder="Имя номинанта" required/><input name="photo" type="file" accept="image/jpeg,image/png,image/webp"/><button className="btn btn-ghost" disabled={uploading}>Добавить</button></form></div>)}
           <p className="admin-hint">Подробный список голосов с именами пользователей доступен в таблице votes в панели Supabase.</p>
         </div>}
       </section>}
