@@ -16,6 +16,10 @@ const DEFAULT_NOMINATIONS = [
 ];
 
 function App() {
+  const [intro,setIntro]=useState(()=>!window.location.hash);
+  useEffect(()=>{if(!intro)return;const old=document.body.style.overflow;document.body.style.overflow='hidden';return()=>{document.body.style.overflow=old;};},[intro]);
+  function enterAwards(){setIntro(false);requestAnimationFrame(()=>document.getElementById('nominations')?.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'}));}
+
   const [ideas,setIdeas]=useState([]);
   const [adminVotes,setAdminVotes]=useState([]);
   const [adminError,setAdminError]=useState('');
@@ -111,7 +115,7 @@ function App() {
     setBusy(true); setNotice('');
     let error; try { ({error} = await supabase.rpc('cast_vote', { p_nomination_id: nominationId, p_nominee_id: nomineeId })); } catch(err) { error=err; } finally { setBusy(false); }
     if (error) setNotice(error.message.includes('duplicate') ? 'В этой номинации ты уже голосовал.' : error.message);
-    else { setNotice('Голос принят! Изменить его нельзя.'); await Promise.all([loadVotes(), loadPublicData()]); }
+    else { setMyVotes(old=>({...old,[nominationId]:nomineeId})); setNotice('Голос сохранён! Ты можешь изменить выбор.'); await Promise.all([loadVotes(), loadPublicData()]); }
   }
 
   async function addNomination(e) {
@@ -145,6 +149,15 @@ function App() {
   const totalVotes = useMemo(() => Object.values(results).reduce((a,b) => a + Number(b || 0), 0), [results]);
 
   return <div className="app-shell">
+    {intro && <section className="award-intro" aria-label="Вступление премии">
+      <div className="intro-grid" aria-hidden="true"/><div className="intro-beam beam-a" aria-hidden="true"/><div className="intro-beam beam-b" aria-hidden="true"/>
+      <div className="intro-particles" aria-hidden="true">{Array.from({length:36},(_,i)=><i key={i} style={{left:`${(i*37+11)%100}%`,top:`${(i*53+7)%100}%`,animationDelay:`-${i%11}s`,animationDuration:`${6+i%7}s`}}/>)}</div>
+      <div className="intro-top"><span>PZI / AWARDS</span><span>SEASON 2026</span></div>
+      <div className="intro-center"><div className="intro-emblem"><Crown size={42} strokeWidth={1.3}/></div><div className="intro-kicker">THE COMMUNITY CHOICE — 2026</div><h1>PLAYER ZA<br/><span>IGRACHKI</span><small>AWARD</small></h1><p>Один год. Лучшие моменты. Твой выбор.</p><button autoFocus className="intro-start" onClick={enterAwards}>Начать голосование <span>↗</span></button></div>
+      <div className="intro-bottom"><span>COMMUNITY EDITION</span><span>{nominations.length || 19} НОМИНАЦИЙ / 2026</span></div>
+    </section>}
+    <div inert={intro?'':undefined} aria-hidden={intro?true:undefined}>
+
     <div className="ambient ambient-one"/><div className="ambient ambient-two"/>
     <header className="topbar">
       <a className="brand" href="#"><span className="brand-mark"><Crown size={20}/></span><span>PLAYER ZA <b>IGRACHKI</b></span></a>
@@ -173,7 +186,7 @@ function App() {
           <div className="orbit orbit-a"/><div className="orbit orbit-b"/>
           <div className="hero-glow"/>
           <div className="trophy-card"><div className="trophy-top"><span>THE COMMUNITY CHOICE</span><Sparkles size={17}/></div><div className="trophy-icon"><Trophy size={92} strokeWidth={1.2}/></div><div className="trophy-caption">YOUR VOTE<br/><b>MATTERS.</b></div><div className="trophy-bottom"><span>PLAYER ZA IGRACHKI</span><span>★ 2026 ★</span></div></div>
-          <div className="float-tag tag-left">#VOTE</div><div className="float-tag tag-right">NO REPLAY</div>
+          <div className="float-tag tag-left">#VOTE</div><div className="float-tag tag-right">YOUR CHOICE</div>
         </div>
       </section>
 
@@ -184,7 +197,7 @@ function App() {
       {notice && <div className="notice"><span>{notice}</span><button onClick={()=>setNotice('')}><X size={16}/></button></div>}
 
       <section className="section" id="nominations">
-        <div className="section-heading"><div><div className="eyebrow">THE CATEGORIES</div><h2>Выбирай <span>своих.</span></h2><p>В каждой номинации можно оставить один голос. Передумать после отправки уже не получится.</p></div><div className="section-counter">01 <i>/</i> {nominations.length || 19}</div></div>
+        <div className="section-heading"><div><div className="eyebrow">THE CATEGORIES</div><h2>Выбирай <span>своих.</span></h2><p>В каждой номинации можно оставить один голос. Свой выбор можно изменить в любой момент.</p></div><div className="section-counter">01 <i>/</i> {nominations.length || 19}</div></div>
         <div className="filterbar"><input aria-label="Поиск номинаций" placeholder="Поиск номинаций..." value={search} onChange={e=>setSearch(e.target.value)}/><select aria-label="Фильтр" value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">Все номинации</option><option value="done">Проголосованные</option><option value="left">Оставшиеся</option></select></div><div className="nomination-grid">
           {(nominations.length ? nominations : DEFAULT_NOMINATIONS.map((title,i)=>({id:`demo-${i}`,title, demo:true}))).map((nom, index) => {
             if(!nom.title.toLowerCase().includes(search.toLowerCase()) || (filter==='done'&&!myVotes[nom.id]) || (filter==='left'&&myVotes[nom.id])) return null;
@@ -196,16 +209,16 @@ function App() {
               <h3>{nom.title}</h3>
               <div className="nom-rule"/>
               <button className="btn btn-ghost full" onClick={()=>setOpened(nom)}>{nom.title.toLowerCase() === 'player king' ? 'Главная номинация · ' : ''}Открыть номинацию ↗</button>
-              <div className="nom-card-footer"><span>{people.length} NOMINEES</span><span>{votedFor ? 'VOTE LOCKED' : 'AWAITING VOTES'}</span></div>
+              <div className="nom-card-footer"><span>{people.length} NOMINEES</span><span>{votedFor ? 'VOTE SAVED' : 'AWAITING VOTES'}</span></div>
             </article>;
           })}
         </div>
       </section>
 
-      {opened && <div className="modal-backdrop" onClick={()=>setOpened(null)}><section className="vote-modal" role="dialog" aria-modal="true" aria-label={opened.title} onClick={e=>e.stopPropagation()}><button className="modal-close" aria-label="Закрыть" onClick={()=>setOpened(null)}><X/></button><div className="eyebrow">VOTE / 2026</div><h2>{opened.title}</h2>{notice && <p role="status">{notice}</p>}{!session && <button className="btn btn-ghost" onClick={()=>{setOpened(null);document.getElementById('auth').scrollIntoView();}}>Войти для голосования</button>}<div className="photo-grid">{(nominees[opened.id]||[]).map(person=><article className="photo-card" key={person.id}>{person.photo_path ? <img src={supabase.storage.from('nominee-photos').getPublicUrl(person.photo_path).data.publicUrl} alt={person.name}/> : <div className="photo-placeholder"><UserRound size={48}/></div>}<div className="candidate-label">НОМИНАНТ / 2026</div><h3>{person.name}</h3>{person.description && <p className="candidate-description">{person.description}</p>}<button className="btn btn-primary full" disabled={!session || busy || !!myVotes[opened.id]} onClick={()=>{if(window.confirm(`Голосовать за ${person.name}? Изменить голос нельзя.`))castVote(opened.id,person.id)}}>{myVotes[opened.id]===person.id?'Твой выбор':'Голосовать'}</button></article>)}</div>{!(nominees[opened.id]||[]).length && <p>Номинанты скоро появятся.</p>}</section></div>}
+      {opened && <div className="modal-backdrop" onClick={()=>setOpened(null)}><section className="vote-modal" role="dialog" aria-modal="true" aria-label={opened.title} onClick={e=>e.stopPropagation()}><button className="modal-close" aria-label="Закрыть" onClick={()=>setOpened(null)}><X/></button><div className="eyebrow">VOTE / 2026</div><h2>{opened.title}</h2>{notice && <p role="status">{notice}</p>}{!session && <button className="btn btn-ghost" onClick={()=>{setOpened(null);document.getElementById('auth').scrollIntoView();}}>Войти для голосования</button>}<div className="photo-grid">{(nominees[opened.id]||[]).map(person=><article className="photo-card" key={person.id}>{person.photo_path ? <img src={supabase.storage.from('nominee-photos').getPublicUrl(person.photo_path).data.publicUrl} alt={person.name}/> : <div className="photo-placeholder"><UserRound size={48}/></div>}<div className="candidate-label">НОМИНАНТ / 2026</div><h3>{person.name}</h3>{person.description && <p className="candidate-description">{person.description}</p>}<button className="btn btn-primary full" disabled={!session || busy || myVotes[opened.id]===person.id} onClick={()=>{if(window.confirm(myVotes[opened.id] ? `Изменить голос на ${person.name}?` : `Голосовать за ${person.name}?`))castVote(opened.id,person.id)}}>{myVotes[opened.id]===person.id?'✓ Твой выбор':myVotes[opened.id]?'Изменить голос':'Голосовать'}</button></article>)}</div>{!(nominees[opened.id]||[]).length && <p>Номинанты скоро появятся.</p>}</section></div>}
       <section className="ideas-section" id="ideas"><div><div className="eyebrow">COMMUNITY / OPEN CALL</div><h2><Lightbulb/> Предложить идею</h2><p>Новая номинация или участник? Отправь предложение организатору.</p></div>{session?<form className="idea-form" onSubmit={submitIdea}><label>Тип предложения<select value={ideaKind} onChange={e=>setIdeaKind(e.target.value)}><option value="nomination">Новая номинация</option><option value="nominee">Номинант</option></select></label>{ideaKind==='nominee'&&<label>Номинация<select required value={ideaNom} onChange={e=>setIdeaNom(e.target.value)}><option value="">Выбери номинацию</option>{nominations.map(n=><option key={n.id} value={n.id}>{n.title}</option>)}</select></label>}<label>Название / имя<input required maxLength={120} value={ideaTitle} onChange={e=>setIdeaTitle(e.target.value)}/></label><label>Почему? <textarea maxLength={1000} value={ideaReason} onChange={e=>setIdeaReason(e.target.value)}/></label><button className="btn btn-primary" disabled={ideaBusy}>Отправить предложение</button><p role="status">{ideaMsg}</p></form>:<a className="btn btn-primary" href="#auth">Войти для отправки</a>}</section>
       <section className="auth-section" id="auth">
-        <div className="auth-info"><div className="eyebrow">JOIN THE AWARDS</div><h2>Твой голос<br/><span>имеет вес.</span></h2><p>Организатор видит твой выбор. Создай аккаунт, чтобы голосовать. В каждой категории — один выбор, который сохранится в системе.</p><div className="auth-perk"><CheckCircle2/> Голоса привязаны к аккаунту</div><div className="auth-perk"><CheckCircle2/> Повторное голосование заблокировано</div><div className="auth-perk"><CheckCircle2/> Результаты сохраняются</div></div>
+        <div className="auth-info"><div className="eyebrow">JOIN THE AWARDS</div><h2>Твой голос<br/><span>имеет вес.</span></h2><p>Организатор видит твой выбор. Создай аккаунт, чтобы голосовать. В каждой категории — один выбор, который сохранится в системе.</p><div className="auth-perk"><CheckCircle2/> Голоса привязаны к аккаунту</div><div className="auth-perk"><CheckCircle2/> Можно изменить свой голос</div><div className="auth-perk"><CheckCircle2/> Результаты сохраняются</div></div>
         <div className="auth-card">{authNotice && <p className="local-notice" role="status">{authNotice}</p>}
           <div className="auth-card-head"><div className="auth-icon"><UserRound/></div><div><h3>{session ? 'Ты в системе' : authMode === 'login' ? 'С возвращением' : 'Создать аккаунт'}</h3><p>{session ? (session.user.email || 'Аккаунт активен') : 'Войди или зарегистрируйся для голосования'}</p></div></div>
           {!configured ? <div className="setup-warning"><LockKeyhole size={19}/><div><b>Нужно подключить базу данных</b><span>Сайт уже собран. Для регистрации и сохранения голосов добавь ключи Supabase — инструкция в README.</span></div></div> : session ? <div className="logged-in"><CheckCircle2 size={30}/><b>Аккаунт активен</b><span>Теперь можешь голосовать в каждой номинации.</span><button className="btn btn-ghost full" onClick={signOut}>Выйти из аккаунта</button></div> : <form onSubmit={authenticate} className="auth-form">
@@ -230,7 +243,7 @@ function App() {
       <section className="about-section" id="about"><div className="about-badge"><Trophy size={20}/> ABOUT THE AWARD</div><h2>Не просто итоги.<br/><span>История года.</span></h2><p>Player za igrachki award — место, где комьюнити выбирает главные моменты, людей и события года. Решают голоса участников.</p></section>
     </main>
     <footer><a className="brand" href="#"><span className="brand-mark"><Crown size={17}/></span><span>PLAYER ZA <b>IGRACHKI</b></span></a><span>COMMUNITY AWARDS · 2026</span><a href="#top" onClick={e=>{e.preventDefault();window.scrollTo({top:0,behavior:'smooth'})}}>НАВЕРХ ↑</a></footer>
-  </div>;
+  </div></div>;
 }
 
 createRoot(document.getElementById('root')).render(<App/>);
