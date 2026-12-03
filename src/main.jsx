@@ -17,7 +17,7 @@ const DEFAULT_NOMINATIONS = [
 
 function App() {
   const [intro,setIntro]=useState(()=>!window.location.hash);
-  useEffect(()=>{if(!intro)return;const old=document.body.style.overflow;document.body.style.overflow='hidden';return()=>{document.body.style.overflow=old;};},[intro]);
+  useEffect(()=>{if(!intro)return;document.documentElement.classList.add('intro-active');return()=>document.documentElement.classList.remove('intro-active');},[intro]);
   function enterAwards(){setIntro(false);requestAnimationFrame(()=>document.getElementById('nominations')?.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'}));}
 
   const [ideas,setIdeas]=useState([]);
@@ -150,11 +150,10 @@ function App() {
 
   return <div className="app-shell">
     {intro && <section className="award-intro" aria-label="Вступление премии">
-      <div className="intro-grid" aria-hidden="true"/><div className="intro-beam beam-a" aria-hidden="true"/><div className="intro-beam beam-b" aria-hidden="true"/>
-      <div className="intro-particles" aria-hidden="true">{Array.from({length:36},(_,i)=><i key={i} style={{left:`${(i*37+11)%100}%`,top:`${(i*53+7)%100}%`,animationDelay:`-${i%11}s`,animationDuration:`${6+i%7}s`}}/>)}</div>
-      <div className="intro-top"><span>PZI / AWARDS</span><span>SEASON 2026</span></div>
-      <div className="intro-center"><div className="intro-emblem"><Crown size={42} strokeWidth={1.3}/></div><div className="intro-kicker">THE COMMUNITY CHOICE — 2026</div><h1>PLAYER ZA<br/><span>IGRACHKI</span><small>AWARD</small></h1><p>Один год. Лучшие моменты. Твой выбор.</p><button autoFocus className="intro-start" onClick={enterAwards}>Начать голосование <span>↗</span></button></div>
-      <div className="intro-bottom"><span>COMMUNITY EDITION</span><span>{nominations.length || 19} НОМИНАЦИЙ / 2026</span></div>
+      <div className="cinema-stage" aria-hidden="true"><div className="cinema-light light-left"/><div className="cinema-light light-right"/><div className="cinema-disc"/><div className="cinema-grain"/></div>
+      <div className="intro-top"><span className="cinema-brand">PZI<span> / </span>AWARDS</span><span>2026 EDITION</span></div>
+      <div className="intro-center"><div className="intro-kicker"><span/> COMMUNITY AWARDS <span/></div><h1><span className="cinema-line">PLAYER ZA</span><span className="cinema-line cinema-metal">IGRACHKI</span><small>AWARD</small></h1><p>Лучшие моменты. Люди. Истории.</p><button className="intro-start" onClick={enterAwards}>Голосовать <span aria-hidden="true">↗</span></button></div>
+      <div className="intro-bottom"><span>THE COMMUNITY CHOICE</span><span>{nominations.length || 19} НОМИНАЦИЙ <b> / </b> 2026</span></div>
     </section>}
     <div inert={intro?'':undefined} aria-hidden={intro?true:undefined}>
 
