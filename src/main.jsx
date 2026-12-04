@@ -22,6 +22,20 @@ function App() {
   useEffect(()=>{if(!leaving)return;const timer=setTimeout(()=>{setIntro(false);setLeaving(false);},850);return()=>clearTimeout(timer);},[leaving]);
   function enterAwards(){if(leaving)return;window.scrollTo(0,0);if(window.matchMedia('(prefers-reduced-motion: reduce)').matches){setIntro(false);return;}setLeaving(true);}
   const [removing,setRemoving]=useState(null);
+  async function removeNomination(n){
+    if(!isAdmin||removing||uploading)return;
+    if(!window.confirm(`Удалить номинацию «${n.title}»? Все её номинанты, голоса и связанные предложения будут удалены без возможности восстановления.`))return;
+    setRemoving(n.id);
+    try{
+      const {error}=await supabase.rpc('remove_award_nomination',{p_nomination_id:n.id});if(error)throw error;
+      setNominations(old=>old.filter(x=>x.id!==n.id));
+      setAdminVotes(old=>old.filter(v=>v.nomination_id!==n.id));
+      setIdeas(old=>old.filter(i=>i.nomination_id!==n.id));
+      setResults(old=>{const next={...old};(nominees[n.id]||[]).forEach(p=>delete next[p.id]);return next;});
+      setOpened(old=>old?.id===n.id?null:old);setIdeaNom(old=>old===n.id?'':old);
+      await Promise.all([loadPublicData(),loadVotes()]);setAdminNotice('Номинация удалена.');
+    }catch(e){setAdminNotice(e.message);}finally{setRemoving(null);}
+  }
   async function removeNominee(person){if(!isAdmin||removing)return;if(!window.confirm(`Удалить «${person.name}» и все голоса за этого номинанта? Действие необратимо.`))return;setRemoving(person.id);try{const {error}=await supabase.rpc('remove_award_nominee',{p_nominee_id:person.id});if(error)throw error;setAdminVotes(old=>old.filter(v=>v.nominee_id!==person.id));setResults(old=>{const next={...old};delete next[person.id];return next;});await Promise.all([loadPublicData(),loadVotes()]);setAdminNotice('Номинант удалён.');}catch(e){setAdminNotice(e.message);}finally{setRemoving(null);}}
 
 
@@ -43,6 +57,7 @@ function App() {
   const [session, setSession] = useState(null);
   const [profile, setProfile] = useState(null);
   const [nominations, setNominations] = useState([]);
+  const [publicLoaded,setPublicLoaded]=useState(false);
   const [nominees, setNominees] = useState({});
   const [myVotes, setMyVotes] = useState({});
   const [results, setResults] = useState({});
@@ -79,7 +94,7 @@ function App() {
   async function loadPublicData() {
     const { data: noms, error } = await supabase.from('nominations').select('*').order('sort_order');
     if (error) { setNotice(error.message); return; }
-    setNominations(noms || []);
+    setNominations(noms || []);setPublicLoaded(true);
     const { data: people } = await supabase.from('nominees').select('*').eq('active', true).order('name');
     const grouped = {};
     (people || []).forEach(p => { (grouped[p.nomination_id] ||= []).push(p); });
@@ -159,7 +174,7 @@ function App() {
       <div className="cinema-stage" aria-hidden="true"><div className="cinema-light light-left"/><div className="cinema-light light-right"/><div className="cinema-disc"/><div className="cinema-grain"/></div>
       <div className="intro-top"><span className="cinema-brand">PZI<span> / </span>AWARDS</span><span>2026 EDITION</span></div>
       <div className="intro-center"><div className="intro-kicker"><span/> COMMUNITY AWARDS <span/></div><h1><span className="cinema-line">PLAYER ZA</span><span className="cinema-line cinema-metal">IGRACHKI</span><small>AWARD</small></h1><p>Лучшие моменты. Люди. Истории.</p><button className="intro-start" disabled={leaving} onClick={enterAwards}>Голосовать <span aria-hidden="true">↗</span></button></div>
-      <div className="intro-bottom"><span>THE COMMUNITY CHOICE</span><span>{nominations.length || 19} НОМИНАЦИЙ <b> / </b> 2026</span></div>
+      <div className="intro-bottom"><span>THE COMMUNITY CHOICE</span><span>{(configured ? nominations.length : 19)} НОМИНАЦИЙ <b> / </b> 2026</span></div>
     </section>}
     <div inert={intro?'':undefined} aria-hidden={intro?true:undefined}>
 
@@ -185,7 +200,7 @@ function App() {
             <a className="btn btn-primary" href="#nominations"><Vote size={18}/> Перейти к голосованию <span>↗</span></a>
             <a className="btn btn-ghost" href="#about">О премии</a>
           </div>
-          <div className="hero-meta"><span><Zap size={15}/> {nominations.length || 19} номинаций</span><span><LockKeyhole size={15}/> 1 голос на номинацию</span></div>
+          <div className="hero-meta"><span><Zap size={15}/> {(configured ? nominations.length : 19)} номинаций</span><span><LockKeyhole size={15}/> 1 голос на номинацию</span></div>
         </div>
         <div className="hero-art" aria-hidden="true">
           <div className="orbit orbit-a"/><div className="orbit orbit-b"/>
@@ -196,15 +211,15 @@ function App() {
       </section>
 
       <section className="stats-strip">
-        <div><strong>{nominations.length || 19}</strong><span>НОМИНАЦИЙ</span></div><div><strong>{Object.keys(myVotes).length}/{nominations.length || 19}</strong><span>ТВОИ ГОЛОСА</span></div><div><strong>{session ? 'ONLINE' : 'OPEN'}</strong><span>{session ? 'ТЫ В СИСТЕМЕ' : 'РЕГИСТРАЦИЯ ОТКРЫТА'}</span></div>
+        <div><strong>{(configured ? nominations.length : 19)}</strong><span>НОМИНАЦИЙ</span></div><div><strong>{Object.keys(myVotes).length}/{(configured ? nominations.length : 19)}</strong><span>ТВОИ ГОЛОСА</span></div><div><strong>{session ? 'ONLINE' : 'OPEN'}</strong><span>{session ? 'ТЫ В СИСТЕМЕ' : 'РЕГИСТРАЦИЯ ОТКРЫТА'}</span></div>
       </section>
 
       {notice && <div className="notice"><span>{notice}</span><button onClick={()=>setNotice('')}><X size={16}/></button></div>}
 
       <section className="section" id="nominations">
-        <div className="section-heading"><div><div className="eyebrow">THE CATEGORIES</div><h2>Выбирай <span>своих.</span></h2><p>В каждой номинации можно оставить один голос. Свой выбор можно изменить в любой момент.</p></div><div className="section-counter">01 <i>/</i> {nominations.length || 19}</div></div>
-        <div className="filterbar"><input aria-label="Поиск номинаций" placeholder="Поиск номинаций..." value={search} onChange={e=>setSearch(e.target.value)}/><select aria-label="Фильтр" value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">Все номинации</option><option value="done">Проголосованные</option><option value="left">Оставшиеся</option></select></div><div className="nomination-grid">
-          {(nominations.length ? nominations : DEFAULT_NOMINATIONS.map((title,i)=>({id:`demo-${i}`,title, demo:true}))).map((nom, index) => {
+        <div className="section-heading"><div><div className="eyebrow">THE CATEGORIES</div><h2>Выбирай <span>своих.</span></h2><p>В каждой номинации можно оставить один голос. Свой выбор можно изменить в любой момент.</p></div><div className="section-counter">01 <i>/</i> {(configured ? nominations.length : 19)}</div></div>
+        <div className="filterbar"><input aria-label="Поиск номинаций" placeholder="Поиск номинаций..." value={search} onChange={e=>setSearch(e.target.value)}/><select aria-label="Фильтр" value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">Все номинации</option><option value="done">Проголосованные</option><option value="left">Оставшиеся</option></select></div><div className="nomination-grid">{configured && !nominations.length && <p>{publicLoaded?"Пока нет номинаций.":"Загрузка номинаций…"}</p>}
+          {(configured ? nominations : DEFAULT_NOMINATIONS.map((title,i)=>({id:`demo-${i}`,title, demo:true}))).map((nom, index) => {
             if(!nom.title.toLowerCase().includes(search.toLowerCase()) || (filter==='done'&&!myVotes[nom.id]) || (filter==='left'&&myVotes[nom.id])) return null;
             const CategoryIcon = [Crown,Laugh,Newspaper,Gamepad2,Gamepad2,Gamepad2,Zap,Star,Mic,Film,Star,Film,Rocket,Music,Star,Mic,Search,Gamepad2,Zap][index] || Trophy;
             const people = nominees[nom.id] || [];
@@ -240,7 +255,7 @@ function App() {
         {adminOpen && <div className="admin-panel">
           <h3>Управление премией</h3>{adminNotice && <p role="status">{adminNotice}</p>}
           <form className="admin-add" onSubmit={addNomination}><input value={newNomination} onChange={e=>setNewNomination(e.target.value)} placeholder="Название новой номинации" required/><button className="btn btn-primary"><Plus size={16}/> Добавить</button></form>
-          {nominations.map(n => <div className="admin-row" key={n.id}><b>{n.title}</b><form onSubmit={e=>addNominee(e,n.id)}><input value={newNominee[n.id] || ''} onChange={e=>setNewNominee(s=>({...s,[n.id]:e.target.value}))} placeholder="Имя номинанта" required/><input name="description" placeholder="Описание (необязательно)" maxLength={500}/><input name="photo" type="file" accept="image/jpeg,image/png,image/webp"/><button className="btn btn-ghost" disabled={uploading}>Добавить</button></form><div className="admin-nominee-list">{(nominees[n.id]||[]).map(person=><div className="admin-nominee-item" key={person.id}><span>{person.name}</span><button type="button" className="btn nominee-remove" disabled={!!removing} onClick={()=>removeNominee(person)}>{removing===person.id?"Удаление…":"Удалить"}</button></div>)}</div></div>)}
+          <div className="admin-category-list">{nominations.map(n => <details className="admin-category" key={n.id}><summary><span className="admin-chevron" aria-hidden="true">›</span><b>{n.title}</b><span className="admin-category-count">{(nominees[n.id]||[]).length} ном.</span></summary><div className="admin-category-body"><div className="admin-category-actions"><h4>Добавить номинанта</h4><button type="button" className="btn nominee-remove" disabled={!!removing||uploading} onClick={()=>removeNomination(n)}>{removing===n.id?'Удаление…':'Удалить номинацию'}</button></div><form onSubmit={e=>addNominee(e,n.id)}><input value={newNominee[n.id] || ''} onChange={e=>setNewNominee(s=>({...s,[n.id]:e.target.value}))} placeholder="Имя номинанта" required/><input name="description" placeholder="Описание (необязательно)" maxLength={500}/><input name="photo" type="file" accept="image/jpeg,image/png,image/webp"/><button className="btn btn-ghost" disabled={uploading}>Добавить</button></form><details className="admin-delete-list"><summary>Управление номинантами · {(nominees[n.id]||[]).length}</summary><div className="admin-nominee-list">{(nominees[n.id]||[]).map(person=><div className="admin-nominee-item" key={person.id}><span>{person.name}</span><button type="button" className="btn nominee-remove" disabled={!!removing} onClick={()=>removeNominee(person)}>{removing===person.id?"Удаление…":"Удалить"}</button></div>)}</div>{!(nominees[n.id]||[]).length&&<p>Нет номинантов.</p>}</details></div></details>)}</div>
           <section className="admin-results"><h3>Результаты голосования · {totalVotes}</h3>{adminError&&<p role="alert">{adminError}</p>}{nominations.map(n=>{const rows=adminVotes.filter(v=>v.nomination_id===n.id);const people=nominees[n.id]||[];return <details key={n.id} className="result-group"><summary>{n.title} <b>{rows.length} голосов</b></summary>{people.slice().sort((a,b)=>(results[b.id]||0)-(results[a.id]||0)).map(p=>{const count=results[p.id]||0;const pct=rows.length?count/rows.length*100:0;return <div className="result-line" key={p.id}><span>{p.name}</span><b>{count} · {pct.toFixed(1)}%</b><div className="result-track"><i style={{width:pct+'%'}}/></div></div>})}<details><summary>Кто за кого голосовал</summary>{rows.map(v=><p key={v.id}>{v.profiles?.email||v.user_id} → {v.nominees?.name||v.nominee_id}</p>)}</details></details>})}<h3>Предложения сообщества</h3>{!ideas.length&&<p>Пока нет предложений.</p>}{ideas.map(i=><article className="idea-review" key={i.id}><small>{i.kind==='nomination'?'Номинация':nominations.find(n=>n.id===i.nomination_id)?.title} · {i.profiles?.email} · {i.status}</small><h4>{i.title}</h4><p>{i.reason}</p><button className="btn btn-ghost" onClick={()=>moderate(i.id,'approved')}>Одобрить</button> <button className="btn btn-ghost" onClick={()=>moderate(i.id,'rejected')}>Отклонить</button><p className="admin-hint">Одобрение отмечает идею; публикация через форму добавления выше.</p></article>)}</section>
         </div>}
       </section>}
