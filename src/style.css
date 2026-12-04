@@ -26,3 +26,14 @@ html{overflow-x:clip;scrollbar-color:#48434d #111114}body{overflow-x:clip}html.i
 
 /* V7: compact management accordions */
 .admin-category-list{display:grid;gap:8px;margin:18px 0}.admin-category{border:1px solid #ffffff19;border-radius:10px;background:#17151d;overflow:hidden}.admin-category>summary{display:flex;align-items:center;gap:12px;padding:15px 16px;cursor:pointer;list-style:none}.admin-category summary::-webkit-details-marker{display:none}.admin-category>summary:hover{background:#ffffff08}.admin-chevron{font-size:25px;line-height:1;color:#b69aff;transition:transform .2s}.admin-category[open]>summary .admin-chevron{transform:rotate(90deg)}.admin-category-count{margin-left:auto;color:#aaa4b5;font-size:12px;white-space:nowrap}.admin-category-body{padding:16px;border-top:1px solid #ffffff15;display:grid;gap:14px}.admin-category-actions{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.admin-category-actions h4{margin:0}.admin-category-body form{display:grid;grid-template-columns:1fr 1fr;gap:8px}.admin-category-body form input{min-width:0;width:100%}.admin-delete-list{border:1px solid #ffffff18;border-radius:8px;padding:12px}.admin-delete-list>summary{cursor:pointer;color:#c9b6ed;font-size:14px}.admin-delete-list .admin-nominee-list{margin-top:12px;max-height:320px;overflow-y:auto}.admin-delete-list .admin-nominee-item{min-width:0}.admin-delete-list .admin-nominee-item span{overflow-wrap:anywhere}@media(max-width:650px){.admin-category-body form{grid-template-columns:1fr}.admin-category>summary{padding:12px}.admin-category-body{padding:12px}}
+
+/* 7.1: isolate mobile navigation above the animated page content. */
+@media (max-width:650px) {
+  .topbar { position:relative; z-index:100; isolation:isolate; }
+  .topbar .nav { top:100%; left:0; right:0; z-index:2; background:#111114; opacity:1; max-height:calc(100dvh - 68px); overflow-y:auto; box-shadow:0 16px 28px #0008; }
+  .topbar .nav.open { display:flex; animation:mobileNavEnter .2s ease-out both; }
+  .topbar .mobile-toggle { position:relative; z-index:3; flex-shrink:0; }
+  .app-shell main { position:relative; z-index:1; }
+}
+@keyframes mobileNavEnter { from { opacity:0; transform:translateY(-6px); } to { opacity:1; transform:translateY(0); } }
+@media (prefers-reduced-motion:reduce) { .topbar .nav.open { animation:none; } }
