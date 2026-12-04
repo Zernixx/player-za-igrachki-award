@@ -18,7 +18,12 @@ const DEFAULT_NOMINATIONS = [
 function App() {
   const [intro,setIntro]=useState(()=>!window.location.hash);
   useEffect(()=>{if(!intro)return;document.documentElement.classList.add('intro-active');return()=>document.documentElement.classList.remove('intro-active');},[intro]);
-  function enterAwards(){setIntro(false);requestAnimationFrame(()=>document.getElementById('nominations')?.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'}));}
+  const [leaving,setLeaving]=useState(false);
+  useEffect(()=>{if(!leaving)return;const timer=setTimeout(()=>{setIntro(false);setLeaving(false);},850);return()=>clearTimeout(timer);},[leaving]);
+  function enterAwards(){if(leaving)return;window.scrollTo(0,0);if(window.matchMedia('(prefers-reduced-motion: reduce)').matches){setIntro(false);return;}setLeaving(true);}
+  const [removing,setRemoving]=useState(null);
+  async function removeNominee(person){if(!isAdmin||removing)return;if(!window.confirm(`Удалить «${person.name}» и все голоса за этого номинанта? Действие необратимо.`))return;setRemoving(person.id);try{const {error}=await supabase.rpc('remove_award_nominee',{p_nominee_id:person.id});if(error)throw error;setAdminVotes(old=>old.filter(v=>v.nominee_id!==person.id));setResults(old=>{const next={...old};delete next[person.id];return next;});await Promise.all([loadPublicData(),loadVotes()]);setAdminNotice('Номинант удалён.');}catch(e){setAdminNotice(e.message);}finally{setRemoving(null);}}
+
 
   const [ideas,setIdeas]=useState([]);
   const [adminVotes,setAdminVotes]=useState([]);
@@ -68,6 +73,7 @@ function App() {
   }, [session]);
 
   useEffect(() => { if (!configured) return; loadPublicData(); const timer = setInterval(loadPublicData, 10000); return () => clearInterval(timer); }, [configured]);
+  useEffect(()=>{if(!session||!configured)return;const timer=setInterval(loadVotes,10000);return()=>clearInterval(timer);},[session,configured]);
   useEffect(() => { if (!opened) return; const close = e => { if(e.key === 'Escape') setOpened(null); }; window.addEventListener('keydown', close); return () => window.removeEventListener('keydown', close); }, [opened]);
 
   async function loadPublicData() {
@@ -149,10 +155,10 @@ function App() {
   const totalVotes = useMemo(() => Object.values(results).reduce((a,b) => a + Number(b || 0), 0), [results]);
 
   return <div className="app-shell">
-    {intro && <section className="award-intro" aria-label="Вступление премии">
+    {intro && <section className={`award-intro${leaving?" intro-leaving":""}`} aria-label="Вступление премии">
       <div className="cinema-stage" aria-hidden="true"><div className="cinema-light light-left"/><div className="cinema-light light-right"/><div className="cinema-disc"/><div className="cinema-grain"/></div>
       <div className="intro-top"><span className="cinema-brand">PZI<span> / </span>AWARDS</span><span>2026 EDITION</span></div>
-      <div className="intro-center"><div className="intro-kicker"><span/> COMMUNITY AWARDS <span/></div><h1><span className="cinema-line">PLAYER ZA</span><span className="cinema-line cinema-metal">IGRACHKI</span><small>AWARD</small></h1><p>Лучшие моменты. Люди. Истории.</p><button className="intro-start" onClick={enterAwards}>Голосовать <span aria-hidden="true">↗</span></button></div>
+      <div className="intro-center"><div className="intro-kicker"><span/> COMMUNITY AWARDS <span/></div><h1><span className="cinema-line">PLAYER ZA</span><span className="cinema-line cinema-metal">IGRACHKI</span><small>AWARD</small></h1><p>Лучшие моменты. Люди. Истории.</p><button className="intro-start" disabled={leaving} onClick={enterAwards}>Голосовать <span aria-hidden="true">↗</span></button></div>
       <div className="intro-bottom"><span>THE COMMUNITY CHOICE</span><span>{nominations.length || 19} НОМИНАЦИЙ <b> / </b> 2026</span></div>
     </section>}
     <div inert={intro?'':undefined} aria-hidden={intro?true:undefined}>
@@ -234,7 +240,7 @@ function App() {
         {adminOpen && <div className="admin-panel">
           <h3>Управление премией</h3>{adminNotice && <p role="status">{adminNotice}</p>}
           <form className="admin-add" onSubmit={addNomination}><input value={newNomination} onChange={e=>setNewNomination(e.target.value)} placeholder="Название новой номинации" required/><button className="btn btn-primary"><Plus size={16}/> Добавить</button></form>
-          {nominations.map(n => <div className="admin-row" key={n.id}><b>{n.title}</b><form onSubmit={e=>addNominee(e,n.id)}><input value={newNominee[n.id] || ''} onChange={e=>setNewNominee(s=>({...s,[n.id]:e.target.value}))} placeholder="Имя номинанта" required/><input name="description" placeholder="Описание (необязательно)" maxLength={500}/><input name="photo" type="file" accept="image/jpeg,image/png,image/webp"/><button className="btn btn-ghost" disabled={uploading}>Добавить</button></form></div>)}
+          {nominations.map(n => <div className="admin-row" key={n.id}><b>{n.title}</b><form onSubmit={e=>addNominee(e,n.id)}><input value={newNominee[n.id] || ''} onChange={e=>setNewNominee(s=>({...s,[n.id]:e.target.value}))} placeholder="Имя номинанта" required/><input name="description" placeholder="Описание (необязательно)" maxLength={500}/><input name="photo" type="file" accept="image/jpeg,image/png,image/webp"/><button className="btn btn-ghost" disabled={uploading}>Добавить</button></form><div className="admin-nominee-list">{(nominees[n.id]||[]).map(person=><div className="admin-nominee-item" key={person.id}><span>{person.name}</span><button type="button" className="btn nominee-remove" disabled={!!removing} onClick={()=>removeNominee(person)}>{removing===person.id?"Удаление…":"Удалить"}</button></div>)}</div></div>)}
           <section className="admin-results"><h3>Результаты голосования · {totalVotes}</h3>{adminError&&<p role="alert">{adminError}</p>}{nominations.map(n=>{const rows=adminVotes.filter(v=>v.nomination_id===n.id);const people=nominees[n.id]||[];return <details key={n.id} className="result-group"><summary>{n.title} <b>{rows.length} голосов</b></summary>{people.slice().sort((a,b)=>(results[b.id]||0)-(results[a.id]||0)).map(p=>{const count=results[p.id]||0;const pct=rows.length?count/rows.length*100:0;return <div className="result-line" key={p.id}><span>{p.name}</span><b>{count} · {pct.toFixed(1)}%</b><div className="result-track"><i style={{width:pct+'%'}}/></div></div>})}<details><summary>Кто за кого голосовал</summary>{rows.map(v=><p key={v.id}>{v.profiles?.email||v.user_id} → {v.nominees?.name||v.nominee_id}</p>)}</details></details>})}<h3>Предложения сообщества</h3>{!ideas.length&&<p>Пока нет предложений.</p>}{ideas.map(i=><article className="idea-review" key={i.id}><small>{i.kind==='nomination'?'Номинация':nominations.find(n=>n.id===i.nomination_id)?.title} · {i.profiles?.email} · {i.status}</small><h4>{i.title}</h4><p>{i.reason}</p><button className="btn btn-ghost" onClick={()=>moderate(i.id,'approved')}>Одобрить</button> <button className="btn btn-ghost" onClick={()=>moderate(i.id,'rejected')}>Отклонить</button><p className="admin-hint">Одобрение отмечает идею; публикация через форму добавления выше.</p></article>)}</section>
         </div>}
       </section>}
